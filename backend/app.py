@@ -40,6 +40,10 @@ class SuggestionRequest(BaseModel):
     operation: str
     code: str = Field(min_length=1,max_length=20000)
 
+class SuggestionGenerateRequest(BaseModel):
+    operation: str = Field(min_length=1,max_length=300)
+    context: str = Field(min_length=10,max_length=12000)
+
 class TestRunRequest(BaseModel):
     base_url: str = Field(min_length=8,max_length=500)
     paths: list[str] = Field(min_length=1,max_length=30)
@@ -103,6 +107,37 @@ def add_dependency(edge: Dependency):
 def delete_dependency(provider: str, consumer: str):
     with connect() as db: db.execute("DELETE FROM dependencies WHERE provider=? AND consumer=?",(provider,consumer))
     return {"status":"deleted"}
+
+@app.post("/api/knowledge/upload")
+async def upload_knowledge(file: UploadFile = File(...)):
+    allowed = (".md", ".txt", ".py", ".js", ".ts", ".json", ".yaml", ".yml")
+    if not file.filename or not file.filename.lower().endswith(allowed):
+        raise HTTPException(400, "Upload a text, Markdown, source-code or API specification file")
+    raw = await file.read()
+    if len(raw) > int(os.getenv("MAX_UPLOAD_MB", "5")) * 1024 * 1024:
+        raise HTTPException(413, "File exceeds upload limit")
+    try:
+        content = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(422, "Only UTF-8 text files are supported")
+    doc_id = str(uuid.uuid4())
+    title = Path(file.filename).name
+    with connect() as db:
+        db.execute("INSERT INTO docs(id,title,text) VALUES(?,?,?)", (doc_id,title,content[:100000]))
+    return {"id":doc_id,"title":title,"characters":len(content)}
+
+@app.post("/api/suggestions/generate")
+async def generate_suggestion(request: SuggestionGenerateRequest):
+    prompt = ("Review this API integration context and propose a minimal, safe Python remediation. "
+              "Return code only, do not claim it was tested. Context:\\n" + request.context)
+    code = await ask_ollama(prompt)
+    if not code:
+        code = "# Ollama is unavailable. Add a local LLM to generate a remediation proposal.\\n# Context: " + request.context[:1000]
+    sid = str(uuid.uuid4())
+    with connect() as db:
+        db.execute("INSERT INTO suggestions(id,operation,code) VALUES(?,?,?)", (sid,request.operation,code))
+    return {"id":sid,"operation":request.operation,"code":code,"status":"pending",
+            "message":"Generated or placeholder suggestion queued for human review; nothing was applied."}
 
 @app.post("/api/ask")
 async def ask(request: AskRequest):
