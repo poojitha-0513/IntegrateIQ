@@ -1,0 +1,28 @@
+openapi: 3.0.3
+info:
+  title: Payments API
+  version: "1.0"
+paths:
+  /payments:
+    get:
+      summary: List payments
+      responses:
+        "200":
+          description: Payment list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string}
+                  amount: {type: number}
+  /payments/{paymentId}:
+    get:
+      summary: Get payment
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        "200": {description: Payment details}
