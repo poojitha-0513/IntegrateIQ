@@ -1,5 +1,5 @@
 """IntegrateIQ API."""
-import json, os, sqlite3, uuid
+import json, os, re, sqlite3, uuid
 from pathlib import Path
 from typing import Any
 import yaml
@@ -157,7 +157,7 @@ def generate_tests(spec_id: str):
     lines = ['"""Generated IntegrateIQ smoke tests. Set API_BASE_URL before running."""','import os, pytest, httpx','','BASE = os.getenv("API_BASE_URL", "http://localhost:8000")','']
     for item in spec["operations"].values():
         method, path = item["method"].lower(), item["path"]
-        safe_path = path.replace("{","").replace("}","").replace("/","_").strip("_") or "root"
+        safe_path = re.sub(r"[^a-zA-Z0-9_]+", "_", path.replace("{","").replace("}","")).strip("_") or "root"
         lines += [f"def test_{method}_{safe_path}():",f'    response = httpx.request("{method.upper()}", BASE + "{path.replace("{","").replace("}","")}", timeout=10)',"    assert response.status_code < 500",""]
     return {"filename":"test_generated_api.py","content":"\n".join(lines),"count":len(spec["operations"])}
 
